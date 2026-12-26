@@ -1,15 +1,69 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCheck } from "lucide-react";
 import { DEMO_NOTIFICATIONS } from "@/lib/demo-data";
+import { createClient } from "@/lib/supabase/client";
+import type { NotificationItem } from "@/types/database";
 
 export default function NotificationsPage() {
-  const [items, setItems] = useState(DEMO_NOTIFICATIONS);
+  const [items, setItems] = useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
+  const [userId, setUserId] = useState<string | null>(null);
 
-  const markAllRead = () => {
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      setUserId(user.id);
+
+      supabase
+        .from("notifications")
+        .select("*")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .then(({ data }) => {
+          if (data && data.length > 0) {
+            setItems(data as NotificationItem[]);
+          }
+        });
+
+      channel = supabase
+        .channel("notifications-realtime")
+        .on(
+          "postgres_changes",
+          {
+            event: "INSERT",
+            schema: "public",
+            table: "notifications",
+            filter: `user_id=eq.${user.id}`,
+          },
+          (payload) => {
+            setItems((prev) => [payload.new as NotificationItem, ...prev]);
+          }
+        )
+        .subscribe();
+    });
+
+    return () => {
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const markAllRead = async () => {
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    const supabase = createClient();
+    if (supabase && userId) {
+      await supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("user_id", userId)
+        .eq("is_read", false);
+    }
   };
 
   return (
