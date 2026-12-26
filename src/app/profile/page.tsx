@@ -32,23 +32,42 @@ const MENU_LINKS = [
 
 export default function ProfilePage() {
   const [user, setUser] = useState(DEMO_PROFILE);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const supabase = createClient();
-    if (!supabase) return;
+    if (!supabase) {
+      setLoading(false);
+      return;
+    }
 
     supabase.auth.getUser().then(({ data: { user: authUser } }) => {
-      if (!authUser) return;
-      const meta = authUser.user_metadata || {};
-      setUser((prev) => ({
-        ...prev,
-        id: authUser.id,
-        full_name: meta.full_name || authUser.email?.split("@")[0] || prev.full_name,
-        username: meta.username || authUser.email?.split("@")[0] || prev.username,
-        email: authUser.email || prev.email,
-      }));
+      if (authUser) {
+        const meta = authUser.user_metadata || {};
+        setUser((prev) => ({
+          ...prev,
+          id: authUser.id,
+          full_name: meta.full_name || authUser.email?.split("@")[0] || prev.full_name,
+          username: meta.username || authUser.email?.split("@")[0] || prev.username,
+          email: authUser.email || prev.email,
+        }));
+      }
+      setLoading(false);
     });
   }, []);
+
+  if (loading) {
+    return (
+      <div className="space-y-6 animate-pulse">
+        <div className="bg-[#222222] border border-[#363636] rounded-3xl p-6 h-32" />
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="bg-[#292929] border border-[#363636] rounded-2xl h-20" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   const winRate =
     user.matches_played > 0
