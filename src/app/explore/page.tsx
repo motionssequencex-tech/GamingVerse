@@ -1,17 +1,36 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search, Calendar, Users, Trophy } from "lucide-react";
 import { DEMO_TOURNAMENTS } from "@/lib/demo-data";
+import { createClient } from "@/lib/supabase/client";
+import type { Tournament } from "@/types/database";
 
 export default function ExplorePage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [gameFilter, setGameFilter] = useState<string>("all");
   const [modeFilter, setModeFilter] = useState<string>("all");
+  const [tournaments, setTournaments] = useState<Tournament[]>(DEMO_TOURNAMENTS);
 
-  const filtered = DEMO_TOURNAMENTS.filter((t) => {
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    supabase
+      .from("tournaments")
+      .select("*")
+      .eq("is_published", true)
+      .order("start_time", { ascending: true })
+      .then(({ data }) => {
+        if (data && data.length > 0) {
+          setTournaments(data as Tournament[]);
+        }
+      });
+  }, []);
+
+  const filtered = tournaments.filter((t) => {
     const matchesSearch =
       t.title.toLowerCase().includes(search.toLowerCase()) ||
       t.game.toLowerCase().includes(search.toLowerCase());
