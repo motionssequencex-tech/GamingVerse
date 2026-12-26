@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { NotificationItem } from "@/types/database";
 
 export default function NotificationsPage() {
-  const [items, setItems] = useState<NotificationItem[]>(DEMO_NOTIFICATIONS);
+  const [items, setItems] = useState<NotificationItem[]>([]);
   const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
