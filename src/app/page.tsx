@@ -23,7 +23,7 @@ import type { Tournament } from "@/types/database";
 export default function HomePage() {
   const [filter, setFilter] = useState<"ongoing" | "upcoming" | "ended">("ongoing");
   const [user, setUser] = useState(DEMO_PROFILE);
-  const [tournaments, setTournaments] = useState<Tournament[]>(DEMO_TOURNAMENTS);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
 
   useEffect(() => {
     const supabase = createClient();
