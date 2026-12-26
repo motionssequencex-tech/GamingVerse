@@ -12,7 +12,7 @@ export default function ExplorePage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [gameFilter, setGameFilter] = useState<string>("all");
   const [modeFilter, setModeFilter] = useState<string>("all");
-  const [tournaments, setTournaments] = useState<Tournament[]>(DEMO_TOURNAMENTS);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
 
   useEffect(() => {
     const supabase = createClient();
