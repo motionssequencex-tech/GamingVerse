@@ -1,21 +1,19 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Award,
   Bell,
   ChevronRight,
-  FileText,
   Gamepad2,
   HelpCircle,
   LogOut,
   Share2,
-  Shield,
   Trophy,
-  UserCheck,
 } from "lucide-react";
 import { DEMO_PROFILE } from "@/lib/demo-data";
+import { createClient } from "@/lib/supabase/client";
 
 const ACHIEVEMENTS = [
   { name: "First Victory", unlocked: true },
@@ -33,8 +31,29 @@ const MENU_LINKS = [
 ];
 
 export default function ProfilePage() {
-  const user = DEMO_PROFILE;
-  const winRate = Math.round((user.total_victories / user.matches_played) * 100);
+  const [user, setUser] = useState(DEMO_PROFILE);
+
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    supabase.auth.getUser().then(({ data: { user: authUser } }) => {
+      if (!authUser) return;
+      const meta = authUser.user_metadata || {};
+      setUser((prev) => ({
+        ...prev,
+        id: authUser.id,
+        full_name: meta.full_name || authUser.email?.split("@")[0] || prev.full_name,
+        username: meta.username || authUser.email?.split("@")[0] || prev.username,
+        email: authUser.email || prev.email,
+      }));
+    });
+  }, []);
+
+  const winRate =
+    user.matches_played > 0
+      ? Math.round((user.total_victories / user.matches_played) * 100)
+      : 0;
 
   return (
     <div className="space-y-6">
