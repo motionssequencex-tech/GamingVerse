@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.gaming_verse_tau.twa",
+        "sha256_cert_fingerprints": ["ED:DF:34:1D:DB:77:EC:0B:36:BC:94:DE:2F:42:56:A3:22:CD:52:3E:30:7D:2C:F7:00:E8:4A:9D:EF:74:FD:77"]
+      }
+    }]
