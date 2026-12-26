@@ -30,7 +30,6 @@ const MENU_LINKS = [
   { label: "My Certificates", href: "/certificates", icon: Award },
   { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Contact Support", href: "/support", icon: HelpCircle },
-  { label: "Admin Dashboard", href: "/admin", icon: Shield },
 ];
 
 export default function ProfilePage() {
