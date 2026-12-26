@@ -1,21 +1,48 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Search, Trophy, Medal } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
-const PLAYERS = [
-  { rank: 1, username: "ShadowStriker", points: 18500, matches: 42, victories: 14, badge: "Champion" },
-  { rank: 2, username: "NovaBlade", points: 17200, matches: 39, victories: 12, badge: "Pro Gamer" },
-  { rank: 3, username: "VortexX", points: 16450, matches: 45, victories: 10, badge: "Rising Star" },
-  { rank: 4, username: "KuroSniper", points: 14900, matches: 31, victories: 8, badge: "Top 10" },
-  { rank: 5, username: "ApexRyu", points: 13800, matches: 29, victories: 7, badge: "First Victory" },
-];
+interface LeaderboardPlayer {
+  rank: number;
+  username: string;
+  points: number;
+  matches: number;
+  victories: number;
+  badge: string;
+}
 
 export default function LeaderboardPage() {
   const [period, setPeriod] = useState<"Weekly" | "Monthly" | "All Time">("Weekly");
   const [search, setSearch] = useState("");
+  const [players, setPlayers] = useState<LeaderboardPlayer[]>([]);
 
-  const filtered = PLAYERS.filter((p) =>
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    supabase
+      .from("profiles")
+      .select("username, total_points, matches_played, total_victories, player_rank")
+      .order("total_points", { ascending: false })
+      .limit(50)
+      .then(({ data }) => {
+        if (!data) return;
+        setPlayers(
+          data.map((p, idx) => ({
+            rank: idx + 1,
+            username: p.username,
+            points: p.total_points || 0,
+            matches: p.matches_played || 0,
+            victories: p.total_victories || 0,
+            badge: p.player_rank || "Rookie",
+          }))
+        );
+      });
+  }, [period]);
+
+  const filtered = players.filter((p) =>
     p.username.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -57,54 +84,66 @@ export default function LeaderboardPage() {
         />
       </div>
 
-      {/* Top 3 Podium */}
-      <div className="grid grid-cols-3 gap-3">
-        {PLAYERS.slice(0, 3).map((p) => {
-          const colors =
-            p.rank === 1
-              ? "border-[#FFC928] bg-[#FFC928]/10 text-[#FFC928]"
-              : p.rank === 2
-              ? "border-slate-300/60 bg-slate-300/10 text-slate-200"
-              : "border-amber-600/60 bg-amber-600/10 text-amber-400";
-          return (
-            <div
-              key={p.rank}
-              className={`rounded-2xl border p-4 text-center space-y-1.5 ${colors}`}
-            >
-              <Medal className="w-6 h-6 mx-auto" />
-              <p className="text-xs font-extrabold">#{p.rank}</p>
-              <p className="text-sm font-bold text-white truncate">@{p.username}</p>
-              <p className="text-xs font-bold">{p.points.toLocaleString()} pts</p>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Full Rankings */}
-      <div className="bg-[#222222] border border-[#363636] rounded-3xl divide-y divide-[#363636]">
-        {filtered.map((p) => (
-          <div key={p.rank} className="p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5">
-              <span className="w-7 text-center text-sm font-extrabold text-[#FFC928]">
-                #{p.rank}
-              </span>
-              <div>
-                <p className="text-sm font-bold text-white">@{p.username}</p>
-                <p className="text-[11px] text-[#A8A8A8]">
-                  {p.matches} Matches • {p.victories} Wins • {p.badge}
-                </p>
-              </div>
-            </div>
-            <div className="text-right">
-              <p className="text-sm font-extrabold text-white flex items-center gap-1 justify-end">
-                <Trophy className="w-3.5 h-3.5 text-[#FFC928]" />
-                {p.points.toLocaleString()}
-              </p>
-              <p className="text-[10px] text-[#A8A8A8]">Points</p>
-            </div>
+      {filtered.length === 0 ? (
+        <div className="bg-[#222222] border border-[#363636] rounded-3xl p-8 text-center">
+          <Trophy className="w-8 h-8 text-[#FFC928] mx-auto mb-2" />
+          <p className="text-sm font-bold text-white">No rankings yet</p>
+          <p className="text-xs text-[#A8A8A8] mt-1">
+            Play verified tournaments to appear on the live leaderboard!
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Top 3 Podium */}
+          <div className="grid grid-cols-3 gap-3">
+            {filtered.slice(0, 3).map((p) => {
+              const colors =
+                p.rank === 1
+                  ? "border-[#FFC928] bg-[#FFC928]/10 text-[#FFC928]"
+                  : p.rank === 2
+                  ? "border-slate-300/60 bg-slate-300/10 text-slate-200"
+                  : "border-amber-600/60 bg-amber-600/10 text-amber-400";
+              return (
+                <div
+                  key={p.rank}
+                  className={`rounded-2xl border p-4 text-center space-y-1.5 ${colors}`}
+                >
+                  <Medal className="w-6 h-6 mx-auto" />
+                  <p className="text-xs font-extrabold">#{p.rank}</p>
+                  <p className="text-sm font-bold text-white truncate">@{p.username}</p>
+                  <p className="text-xs font-bold">{p.points.toLocaleString()} pts</p>
+                </div>
+              );
+            })}
           </div>
-        ))}
-      </div>
+
+          {/* Full Rankings */}
+          <div className="bg-[#222222] border border-[#363636] rounded-3xl divide-y divide-[#363636]">
+            {filtered.map((p) => (
+              <div key={p.rank} className="p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <span className="w-7 text-center text-sm font-extrabold text-[#FFC928]">
+                    #{p.rank}
+                  </span>
+                  <div>
+                    <p className="text-sm font-bold text-white">@{p.username}</p>
+                    <p className="text-[11px] text-[#A8A8A8]">
+                      {p.matches} Matches • {p.victories} Wins • {p.badge}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-extrabold text-white flex items-center gap-1 justify-end">
+                    <Trophy className="w-3.5 h-3.5 text-[#FFC928]" />
+                    {p.points.toLocaleString()}
+                  </p>
+                  <p className="text-[10px] text-[#A8A8A8]">Points</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
