@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -17,12 +17,43 @@ import {
   Megaphone,
 } from "lucide-react";
 import { DEMO_PROFILE, DEMO_TOURNAMENTS } from "@/lib/demo-data";
+import { createClient } from "@/lib/supabase/client";
+import type { Tournament } from "@/types/database";
 
 export default function HomePage() {
   const [filter, setFilter] = useState<"ongoing" | "upcoming" | "ended">("ongoing");
-  const user = DEMO_PROFILE;
+  const [user, setUser] = useState(DEMO_PROFILE);
+  const [tournaments, setTournaments] = useState<Tournament[]>(DEMO_TOURNAMENTS);
 
-  const filteredTournaments = DEMO_TOURNAMENTS.filter((t) => t.status === filter);
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    supabase.auth.getUser().then(({ data: { user: authUser } }) => {
+      if (!authUser) return;
+      const meta = authUser.user_metadata || {};
+      setUser((prev) => ({
+        ...prev,
+        id: authUser.id,
+        full_name: meta.full_name || authUser.email?.split("@")[0] || prev.full_name,
+        username: meta.username || authUser.email?.split("@")[0] || prev.username,
+        email: authUser.email || prev.email,
+      }));
+    });
+
+    supabase
+      .from("tournaments")
+      .select("*")
+      .eq("is_published", true)
+      .order("start_time", { ascending: true })
+      .then(({ data }) => {
+        if (data && data.length > 0) {
+          setTournaments(data as Tournament[]);
+        }
+      });
+  }, []);
+
+  const filteredTournaments = tournaments.filter((t) => t.status === filter);
 
   return (
     <div className="space-y-6">
