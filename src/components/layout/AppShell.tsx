@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Home, Compass, Trophy, BarChart3, User } from "lucide-react";
+import { SplashScreen } from "./SplashScreen";
 
 const NAV_ITEMS = [
   { label: "Home", href: "/", icon: Home },
@@ -24,6 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#111111] flex justify-center">
+      <SplashScreen />
       {/* Mobile-First App Frame (looks like a native mobile app on phone & desktop) */}
       <div className="w-full max-w-[430px] min-h-screen bg-[#171717] text-white relative shadow-2xl flex flex-col">
         {/* Main Scrollable App Content */}
