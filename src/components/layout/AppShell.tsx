@@ -29,7 +29,7 @@ const DESKTOP_EXTRA = [
   { label: "Token Wallet", href: "/wallet", icon: Wallet },
   { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Support", href: "/support", icon: HelpCircle },
-  { label: "Admin Panel", href: "/admin", icon: ShieldCheck },
+  
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
