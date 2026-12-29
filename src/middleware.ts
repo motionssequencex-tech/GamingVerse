@@ -5,7 +5,6 @@ export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  // Skip middleware checks if Supabase is not configured (Demo Mode)
   if (!url || !key || url.includes("your-project-id")) {
     return NextResponse.next();
   }
@@ -39,19 +38,6 @@ export async function middleware(request: NextRequest) {
     const loginUrl = new URL("/auth/login", request.url);
     loginUrl.searchParams.set("redirect", pathname);
     return NextResponse.redirect(loginUrl);
-  }
-
-  // Enforce Admin role on /admin
-  if (pathname.startsWith("/admin") && user) {
-    const { data: role } = await supabase
-      .from("admin_roles")
-      .select("role")
-      .eq("user_id", user.id)
-      .single();
-
-    if (!role) {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
   }
 
   return response;
