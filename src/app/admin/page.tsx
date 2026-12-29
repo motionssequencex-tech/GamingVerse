@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -21,8 +23,49 @@ import { DEMO_TOURNAMENTS } from "@/lib/demo-data";
 type AdminTab = "overview" | "tournaments" | "matches" | "tokens" | "redemptions";
 
 export default function AdminDashboardPage() {
+  const router = useRouter();
+  const [authorized, setAuthorized] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<AdminTab>("overview");
   const [tournaments, setTournaments] = useState(DEMO_TOURNAMENTS);
+
+  useEffect(() => {
+    const supabase = createClient();
+    if (!supabase) {
+      setAuthorized(true);
+      setCheckingAuth(false);
+      return;
+    }
+
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
+      if (!user) {
+        router.replace("/auth/login");
+        return;
+      }
+
+      const { data: role } = await supabase
+        .from("admin_roles")
+        .select("role")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (!role) {
+        router.replace("/");
+        return;
+      }
+
+      setAuthorized(true);
+      setCheckingAuth(false);
+    });
+  }, [router]);
+
+  if (checkingAuth || !authorized) {
+    return (
+      <div className="min-h-screen bg-[#171717] text-white flex items-center justify-center">
+        <p className="text-sm font-bold text-[#FFC928]">Verifying Admin Access...</p>
+      </div>
+    );
+  }
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
