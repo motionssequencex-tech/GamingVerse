@@ -27,15 +27,25 @@ export default function HomePage() {
     const supabase = createClient();
     if (!supabase) return;
 
-    supabase.auth.getUser().then(({ data: { user: authUser } }) => {
+    supabase.auth.getUser().then(async ({ data: { user: authUser } }) => {
       if (!authUser) return;
       const meta = authUser.user_metadata || {};
+      const { data: profileData } = await supabase
+        .from("profiles")
+        .select("token_balance, player_rank, matches_played, total_points")
+        .eq("id", authUser.id)
+        .maybeSingle();
+
       setUser((prev) => ({
         ...prev,
         id: authUser.id,
         full_name: meta.full_name || authUser.email?.split("@")[0] || prev.full_name,
         username: meta.username || authUser.email?.split("@")[0] || prev.username,
         email: authUser.email || prev.email,
+        token_balance: profileData?.token_balance ?? prev.token_balance,
+        player_rank: profileData?.player_rank ?? prev.player_rank,
+        matches_played: profileData?.matches_played ?? prev.matches_played,
+        total_points: profileData?.total_points ?? prev.total_points,
       }));
     });
 
