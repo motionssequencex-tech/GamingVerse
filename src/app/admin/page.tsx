@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -30,42 +29,25 @@ export default function AdminDashboardPage() {
   const [tournaments, setTournaments] = useState(DEMO_TOURNAMENTS);
 
   useEffect(() => {
-    const supabase = createClient();
-    if (!supabase) {
-      setAuthorized(true);
-      setCheckingAuth(false);
-      return;
-    }
-
-    supabase.auth.getUser().then(async ({ data: { user } }) => {
-      if (!user) {
-        router.replace("/auth/login");
-        return;
-      }
-
-      const { data: role } = await supabase
-        .from("admin_roles")
-        .select("role")
-        .eq("user_id", user.id)
-        .maybeSingle();
-
-      if (!role) {
+    fetch("/api/admin/verify")
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.replace("/auth/login");
+          return;
+        }
+        const data = await res.json();
+        if (!res.ok || !data.isAdmin) {
+          router.replace("/");
+          return;
+        }
+        setAuthorized(true);
+        setCheckingAuth(false);
+      })
+      .catch(() => {
         router.replace("/");
-        return;
-      }
-
-      setAuthorized(true);
-      setCheckingAuth(false);
-    });
+      });
   }, [router]);
 
-  if (checkingAuth || !authorized) {
-    return (
-      <div className="min-h-screen bg-[#171717] text-white flex items-center justify-center">
-        <p className="text-sm font-bold text-[#FFC928]">Verifying Admin Access...</p>
-      </div>
-    );
-  }
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
@@ -94,6 +76,14 @@ export default function AdminDashboardPage() {
     { id: "red-1", user: "@ShadowStriker", reward: "Google Play Gift Card (₹500)", tokens: 500, status: "pending" },
     { id: "red-2", user: "@NovaBlade", reward: "Pro Gaming Finger Sleeves", tokens: 350, status: "pending" },
   ]);
+
+  if (checkingAuth || !authorized) {
+    return (
+      <div className="min-h-screen bg-[#171717] text-white flex items-center justify-center">
+        <p className="text-sm font-bold text-[#FFC928]">Verifying Admin Access...</p>
+      </div>
+    );
+  }
 
   const handleCreateTournament = async (e: React.FormEvent) => {
     e.preventDefault();
