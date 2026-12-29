@@ -7,18 +7,16 @@ import {
   Search,
   Gamepad2,
   ArrowRight,
-  Flame,
-  Calendar,
-  Users,
   Shield,
   TrendingUp,
   Bell,
   Trophy,
   Megaphone,
 } from "lucide-react";
-import { DEMO_PROFILE, DEMO_TOURNAMENTS } from "@/lib/demo-data";
+import { DEMO_PROFILE } from "@/lib/demo-data";
 import { createClient } from "@/lib/supabase/client";
 import type { Tournament } from "@/types/database";
+import { TournamentCarousel } from "@/components/home/TournamentCarousel";
 
 export default function HomePage() {
   const [filter, setFilter] = useState<"ongoing" | "upcoming" | "ended">("ongoing");
@@ -192,56 +190,8 @@ export default function HomePage() {
           })}
         </div>
 
-        {/* Tournament Cards */}
-        <div className="space-y-3">
-          {filteredTournaments.map((t) => (
-            <div
-              key={t.id}
-              className="bg-[#292929] border border-[#363636] rounded-2xl p-3.5 flex items-center gap-4 shadow-card"
-            >
-              <div className="relative w-24 h-24 rounded-xl overflow-hidden shrink-0">
-                <img
-                  src={t.banner_url || "/images/tournament-freefire.png"}
-                  alt={t.title}
-                  className="w-full h-full object-cover"
-                />
-                {t.status === "ongoing" && (
-                  <span className="absolute bottom-1.5 left-1.5 bg-[#FF5C5C] text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                    • LIVE
-                  </span>
-                )}
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <h3 className="text-base font-bold text-white truncate">{t.title}</h3>
-                {t.status === "ongoing" ? (
-                  <p className="text-xs font-semibold text-[#FFC928] flex items-center gap-1 mt-0.5">
-                    <Flame className="w-3.5 h-3.5" /> Live Now
-                  </p>
-                ) : (
-                  <p className="text-xs text-[#A8A8A8] mt-0.5">{t.game}</p>
-                )}
-                <p className="text-xs text-[#A8A8A8] flex items-center gap-1.5 mt-1.5">
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Today • 8:00 PM</span>
-                </p>
-                <p className="text-xs text-[#A8A8A8] flex items-center gap-1.5 mt-0.5">
-                  <Users className="w-3.5 h-3.5" />
-                  <span>
-                    {t.game_mode} • {t.map_name}
-                  </span>
-                </p>
-              </div>
-
-              <Link
-                href={`/tournaments/${t.id}`}
-                className="bg-[#FFC928] hover:bg-[#F4B91B] text-[#191919] font-bold text-xs px-5 py-2.5 rounded-xl shrink-0 transition-colors"
-              >
-                Join
-              </Link>
-            </div>
-          ))}
-        </div>
+        {/* Horizontal Tournament Carousel */}
+        <TournamentCarousel tournaments={filteredTournaments} />
       </section>
 
       {/* Your Progress */}
