@@ -33,13 +33,15 @@ export async function POST(request: Request) {
         title: body.title,
         game: body.game,
         description: body.description || "",
+        banner_url: body.banner_url || "/images/tournament-freefire.png",
         game_mode: body.game_mode || "Solo",
         map_name: body.map_name || "Bermuda",
-        status: body.status || "upcoming",
+        status: body.status || "ongoing",
         max_participants: Number(body.max_participants) || 48,
         prize_pool_tokens: Number(body.prize_pool_tokens) || 0,
         registration_deadline: body.registration_deadline || new Date().toISOString(),
         start_time: body.start_time || new Date().toISOString(),
+        is_published: true,
         created_by: user.id,
       })
       .select()
