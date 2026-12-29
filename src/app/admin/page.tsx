@@ -80,9 +80,9 @@ export default function AdminDashboardPage() {
   const [targetUser, setTargetUser] = useState("");
   const [tokenAmount, setTokenAmount] = useState("");
   const [tokenReason, setTokenReason] = useState("");
-  const [tokenLogs, setTokenLogs] = useState([
-    { id: "log-1", user: "@ShadowStriker", amount: "+200", reason: "Free Fire Clash Winner", date: "2026-12-20" },
-  ]);
+  const [tokenLogs, setTokenLogs] = useState<
+    { id: string; user: string; amount: string; reason: string; date: string }[]
+  >([]);
 
   // Match room release state
   const [roomId, setRoomId] = useState("GV-884920");
@@ -157,13 +157,31 @@ export default function AdminDashboardPage() {
     setShowCreateForm(false);
   };
 
-  const handleTokenAdjustment = (e: React.FormEvent) => {
+  const handleTokenAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!targetUser || !tokenAmount || !tokenReason) return;
+    setStatusMsg(null);
+
+    const res = await fetch("/api/admin/tokens", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetUsername: targetUser,
+        amount: Number(tokenAmount),
+        reason: tokenReason,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setStatusMsg(data.error || "Failed to update tokens.");
+      return;
+    }
+
     setTokenLogs((prev) => [
       {
         id: `log-${Date.now()}`,
-        user: targetUser,
+        user: `@${data.username}`,
         amount: Number(tokenAmount) >= 0 ? `+${tokenAmount}` : tokenAmount,
         reason: tokenReason,
         date: new Date().toISOString().slice(0, 10),
@@ -173,7 +191,7 @@ export default function AdminDashboardPage() {
     setTargetUser("");
     setTokenAmount("");
     setTokenReason("");
-    setStatusMsg("Token adjustment recorded with audit log.");
+    setStatusMsg(`Tokens updated! New balance for @${data.username}: ${data.newBalance}`);
   };
 
   const updateRedemption = (id: string, status: "approved" | "rejected" | "fulfilled") => {
