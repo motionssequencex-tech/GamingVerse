@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import type { Tournament } from "@/types/database";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -17,7 +19,6 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import { DEMO_TOURNAMENTS } from "@/lib/demo-data";
 
 type AdminTab = "overview" | "tournaments" | "matches" | "tokens" | "redemptions";
 
@@ -26,7 +27,9 @@ export default function AdminDashboardPage() {
   const [authorized, setAuthorized] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<AdminTab>("overview");
-  const [tournaments, setTournaments] = useState(DEMO_TOURNAMENTS);
+  const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [totalUsersCount, setTotalUsersCount] = useState(0);
+  const [totalRegsCount, setTotalRegsCount] = useState(0);
 
   useEffect(() => {
     fetch("/api/admin/verify")
@@ -42,6 +45,18 @@ export default function AdminDashboardPage() {
         }
         setAuthorized(true);
         setCheckingAuth(false);
+
+        const supabase = createClient();
+        if (!supabase) return;
+        const [{ count: usersCount }, { count: regsCount }, { data: tourData }] =
+          await Promise.all([
+            supabase.from("profiles").select("*", { count: "exact", head: true }),
+            supabase.from("tournament_registrations").select("*", { count: "exact", head: true }),
+            supabase.from("tournaments").select("*").order("created_at", { ascending: false }),
+          ]);
+        setTotalUsersCount(usersCount || 0);
+        setTotalRegsCount(regsCount || 0);
+        if (tourData) setTournaments(tourData as Tournament[]);
       })
       .catch(() => {
         router.replace("/");
@@ -53,11 +68,13 @@ export default function AdminDashboardPage() {
 
   // Create Tournament form state
   const [title, setTitle] = useState("");
-  const [game, setGame] = useState("Free Fire");
-  const [mode, setMode] = useState<"Solo" | "Duo" | "Squad">("Solo");
-  const [mapName, setMapName] = useState("Bermuda");
-  const [maxParticipants, setMaxParticipants] = useState("48");
-  const [prizePool, setPrizePool] = useState("1000");
+  const [game, setGame] = useState("BGMI");
+  const [mode, setMode] = useState<"Solo" | "Duo" | "Squad">("Squad");
+  const [status, setStatus] = useState<"ongoing" | "upcoming">("ongoing");
+  const [bannerUrl, setBannerUrl] = useState("/images/tournament-freefire.png");
+  const [mapName, setMapName] = useState("Erangel");
+  const [maxParticipants, setMaxParticipants] = useState("100");
+  const [prizePool, setPrizePool] = useState("5000");
 
   // Token adjustment state
   const [targetUser, setTargetUser] = useState("");
@@ -72,10 +89,9 @@ export default function AdminDashboardPage() {
   const [roomPassword, setRoomPassword] = useState("WIN2026");
 
   // Redemptions state
-  const [redemptions, setRedemptions] = useState([
-    { id: "red-1", user: "@ShadowStriker", reward: "Google Play Gift Card (₹500)", tokens: 500, status: "pending" },
-    { id: "red-2", user: "@NovaBlade", reward: "Pro Gaming Finger Sleeves", tokens: 350, status: "pending" },
-  ]);
+  const [redemptions, setRedemptions] = useState<
+    { id: string; user: string; reward: string; tokens: number; status: string }[]
+  >([]);
 
   if (checkingAuth || !authorized) {
     return (
@@ -95,6 +111,8 @@ export default function AdminDashboardPage() {
         title,
         game,
         game_mode: mode,
+        status,
+        banner_url: bannerUrl,
         map_name: mapName,
         max_participants: Number(maxParticipants),
         prize_pool_tokens: Number(prizePool),
@@ -226,9 +244,9 @@ export default function AdminDashboardPage() {
             <h2 className="text-2xl font-extrabold text-white">Admin Overview</h2>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               {[
-                { label: "Total Users", value: "1,482", icon: Users },
+                { label: "Total Users", value: String(totalUsersCount), icon: Users },
                 { label: "Active Tournaments", value: String(tournaments.length), icon: Gamepad2 },
-                { label: "Total Registrations", value: "642", icon: Trophy },
+                { label: "Total Registrations", value: String(totalRegsCount), icon: Trophy },
                 {
                   label: "Pending Redemptions",
                   value: String(redemptions.filter((r) => r.status === "pending").length),
@@ -292,6 +310,20 @@ export default function AdminDashboardPage() {
                   <option value="Duo">Duo</option>
                   <option value="Squad">Squad</option>
                 </select>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as "ongoing" | "upcoming")}
+                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                >
+                  <option value="ongoing">Ongoing (Shows in Live Carousel)</option>
+                  <option value="upcoming">Upcoming</option>
+                </select>
+                <input
+                  value={bannerUrl}
+                  onChange={(e) => setBannerUrl(e.target.value)}
+                  placeholder="Poster / Banner Image URL"
+                  className="sm:col-span-2 bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                />
                 <input
                   required
                   value={mapName}
