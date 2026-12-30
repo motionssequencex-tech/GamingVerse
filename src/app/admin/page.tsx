@@ -7,29 +7,151 @@ import { createClient } from "@/lib/supabase/client";
 import type { Tournament } from "@/types/database";
 import {
   ArrowLeft,
+  Bell,
   CheckCircle2,
   Coins,
-  Gamepad2,
   Gift,
+  History,
+  Image as ImageIcon,
   KeyRound,
+  Layers,
   LayoutDashboard,
   Plus,
-  ShieldCheck,
+  Search,
+  Settings,
   Trophy,
   Users,
   XCircle,
 } from "lucide-react";
 
-type AdminTab = "overview" | "tournaments" | "matches" | "tokens" | "redemptions";
+type AdminTab =
+  | "overview"
+  | "tournaments"
+  | "matches"
+  | "players"
+  | "posters"
+  | "carousel"
+  | "tokens"
+  | "redemptions"
+  | "notifications"
+  | "audit"
+  | "settings";
+
+interface PlayerRow {
+  id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  token_balance: number;
+  is_restricted: boolean;
+  player_rank: string;
+}
+
+interface TokenTxRow {
+  id: string;
+  amount: number;
+  type: string;
+  description: string;
+  created_at: string;
+  user_id: string;
+}
+
+interface RedemptionRow {
+  id: string;
+  user_id: string;
+  tokens_spent: number;
+  status: string;
+  created_at: string;
+}
+
+interface AuditRow {
+  id: string;
+  action: string;
+  reason: string | null;
+  target_table: string;
+  created_at: string;
+}
+
+const PRESET_POSTERS = [
+  { id: "p1", name: "Free Fire Clash", url: "/images/tournament-freefire.png" },
+  { id: "p2", name: "Dream Play Win Hero", url: "/images/hero-banner.png" },
+];
+
+const NAV_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "tournaments", label: "Tournaments", icon: Trophy },
+  { id: "matches", label: "Matches & Rooms", icon: KeyRound },
+  { id: "players", label: "Players", icon: Users },
+  { id: "posters", label: "Poster Library", icon: ImageIcon },
+  { id: "carousel", label: "Carousel Manager", icon: Layers },
+  { id: "tokens", label: "Token Ledger", icon: Coins },
+  { id: "redemptions", label: "Redemptions", icon: Gift },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "audit", label: "Audit Log", icon: History },
+  { id: "settings", label: "Settings", icon: Settings },
+];
 
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [authorized, setAuthorized] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [tab, setTab] = useState<AdminTab>("overview");
+  const [statusMsg, setStatusMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Real database state
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
-  const [totalUsersCount, setTotalUsersCount] = useState(0);
+  const [players, setPlayers] = useState<PlayerRow[]>([]);
+  const [tokenTxs, setTokenTxs] = useState<TokenTxRow[]>([]);
+  const [redemptions, setRedemptions] = useState<RedemptionRow[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditRow[]>([]);
   const [totalRegsCount, setTotalRegsCount] = useState(0);
+
+  // Filters & forms
+  const [playerSearch, setPlayerSearch] = useState("");
+  const [tourTitle, setTourTitle] = useState("");
+  const [tourGame, setTourGame] = useState("BGMI");
+  const [tourMode, setTourMode] = useState<"Solo" | "Duo" | "Squad">("Squad");
+  const [tourMap, setTourMap] = useState("Erangel");
+  const [tourStatus, setTourStatus] = useState<"ongoing" | "upcoming" | "ended">("ongoing");
+  const [tourSlots, setTourSlots] = useState("100");
+  const [tourPrize, setTourPrize] = useState("5000");
+  const [tourBanner, setTourBanner] = useState("/images/tournament-freefire.png");
+
+  const [roomId, setRoomId] = useState("");
+  const [roomPassword, setRoomPassword] = useState("");
+
+  const [targetUser, setTargetUser] = useState("");
+  const [tokenAmount, setTokenAmount] = useState("");
+  const [tokenReason, setTokenReason] = useState("");
+
+  const [posters, setPosters] = useState(PRESET_POSTERS);
+  const [newPosterName, setNewPosterName] = useState("");
+  const [newPosterUrl, setNewPosterUrl] = useState("");
+
+  const [redemptionFilter, setRedemptionFilter] = useState<"pending" | "approved" | "rejected">("pending");
+  const [platformName, setPlatformName] = useState("GameVerse");
+  const [timezone, setTimezone] = useState("Asia/Kolkata");
+
+  const loadAllData = async () => {
+    const supabase = createClient();
+    if (!supabase) return;
+
+    const [tRes, pRes, rRes, txRes, redRes, audRes] = await Promise.all([
+      supabase.from("tournaments").select("*").order("created_at", { ascending: false }),
+      supabase.from("profiles").select("id, username, full_name, email, token_balance, is_restricted, player_rank").order("created_at", { ascending: false }),
+      supabase.from("tournament_registrations").select("*", { count: "exact", head: true }),
+      supabase.from("token_transactions").select("id, amount, type, description, created_at, user_id").order("created_at", { ascending: false }).limit(25),
+      supabase.from("redemption_requests").select("id, user_id, tokens_spent, status, created_at").order("created_at", { ascending: false }),
+      supabase.from("audit_logs").select("id, action, reason, target_table, created_at").order("created_at", { ascending: false }).limit(30),
+    ]);
+
+    if (tRes.data) setTournaments(tRes.data as Tournament[]);
+    if (pRes.data) setPlayers(pRes.data as PlayerRow[]);
+    setTotalRegsCount(rRes.count || 0);
+    if (txRes.data) setTokenTxs(txRes.data as TokenTxRow[]);
+    if (redRes.data) setRedemptions(redRes.data as RedemptionRow[]);
+    if (audRes.data) setAuditLogs(audRes.data as AuditRow[]);
+  };
 
   useEffect(() => {
     fetch("/api/admin/verify")
@@ -45,123 +167,46 @@ export default function AdminDashboardPage() {
         }
         setAuthorized(true);
         setCheckingAuth(false);
-
-        const supabase = createClient();
-        if (!supabase) return;
-        const [{ count: usersCount }, { count: regsCount }, { data: tourData }] =
-          await Promise.all([
-            supabase.from("profiles").select("*", { count: "exact", head: true }),
-            supabase.from("tournament_registrations").select("*", { count: "exact", head: true }),
-            supabase.from("tournaments").select("*").order("created_at", { ascending: false }),
-          ]);
-        setTotalUsersCount(usersCount || 0);
-        setTotalRegsCount(regsCount || 0);
-        if (tourData) setTournaments(tourData as Tournament[]);
+        await loadAllData();
       })
       .catch(() => {
         router.replace("/");
       });
   }, [router]);
 
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
-
-  // Create Tournament form state
-  const [title, setTitle] = useState("");
-  const [game, setGame] = useState("BGMI");
-  const [mode, setMode] = useState<"Solo" | "Duo" | "Squad">("Squad");
-  const [status, setStatus] = useState<"ongoing" | "upcoming">("ongoing");
-  const [bannerUrl, setBannerUrl] = useState("/images/tournament-freefire.png");
-  const [mapName, setMapName] = useState("Erangel");
-  const [maxParticipants, setMaxParticipants] = useState("100");
-  const [prizePool, setPrizePool] = useState("5000");
-
-  // Token adjustment state
-  const [targetUser, setTargetUser] = useState("");
-  const [tokenAmount, setTokenAmount] = useState("");
-  const [tokenReason, setTokenReason] = useState("");
-  const [tokenLogs, setTokenLogs] = useState<
-    { id: string; user: string; amount: string; reason: string; date: string }[]
-  >([]);
-
-  // Match room release state
-  const [roomId, setRoomId] = useState("GV-884920");
-  const [roomPassword, setRoomPassword] = useState("WIN2026");
-
-  // Redemptions state
-  const [redemptions, setRedemptions] = useState<
-    { id: string; user: string; reward: string; tokens: number; status: string }[]
-  >([]);
-
-  if (checkingAuth || !authorized) {
-    return (
-      <div className="min-h-screen bg-[#171717] text-white flex items-center justify-center">
-        <p className="text-sm font-bold text-[#FFC928]">Verifying Admin Access...</p>
-      </div>
-    );
-  }
+  const notify = (type: "ok" | "err", text: string) => {
+    setStatusMsg({ type, text });
+    setTimeout(() => setStatusMsg(null), 4000);
+  };
 
   const handleCreateTournament = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMsg(null);
     const res = await fetch("/api/admin/tournaments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title,
-        game,
-        game_mode: mode,
-        status,
-        banner_url: bannerUrl,
-        map_name: mapName,
-        max_participants: Number(maxParticipants),
-        prize_pool_tokens: Number(prizePool),
+        title: tourTitle,
+        game: tourGame,
+        game_mode: tourMode,
+        map_name: tourMap,
+        status: tourStatus,
+        banner_url: tourBanner,
+        max_participants: Number(tourSlots),
+        prize_pool_tokens: Number(tourPrize),
       }),
     });
-
-    if (res.ok) {
-      const data = await res.json();
-      setTournaments((prev) => [data.tournament, ...prev]);
-      setStatusMsg("Tournament created & published!");
-    } else {
-      // Optimistic demo fallback when running without admin session in preview
-      setTournaments((prev) => [
-        {
-          id: `t-${Date.now()}`,
-          title,
-          game,
-          description: "Newly created tournament",
-          game_mode: mode,
-          map_name: mapName,
-          tournament_format: "Battle Royale",
-          status: "upcoming",
-          max_participants: Number(maxParticipants),
-          registered_count: 0,
-          prize_pool_tokens: Number(prizePool),
-          entry_fee_tokens: 0,
-          rules: [],
-          fair_play_guidelines: [],
-          disqualification_conditions: [],
-          rewards_distribution: [],
-          registration_deadline: new Date().toISOString(),
-          start_time: new Date().toISOString(),
-          manual_approval: false,
-          is_published: true,
-        },
-        ...prev,
-      ]);
-      setStatusMsg("Tournament added to preview list.");
+    const data = await res.json();
+    if (!res.ok) {
+      notify("err", data.error || "Failed to save tournament in Supabase.");
+      return;
     }
-
-    setTitle("");
-    setShowCreateForm(false);
+    notify("ok", `Tournament "${tourTitle}" published live!`);
+    setTourTitle("");
+    await loadAllData();
   };
 
   const handleTokenAdjustment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetUser || !tokenAmount || !tokenReason) return;
-    setStatusMsg(null);
-
     const res = await fetch("/api/admin/tokens", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -171,220 +216,435 @@ export default function AdminDashboardPage() {
         reason: tokenReason,
       }),
     });
-
     const data = await res.json();
     if (!res.ok) {
-      setStatusMsg(data.error || "Failed to update tokens.");
+      notify("err", data.error || "Token adjustment failed.");
       return;
     }
-
-    setTokenLogs((prev) => [
-      {
-        id: `log-${Date.now()}`,
-        user: `@${data.username}`,
-        amount: Number(tokenAmount) >= 0 ? `+${tokenAmount}` : tokenAmount,
-        reason: tokenReason,
-        date: new Date().toISOString().slice(0, 10),
-      },
-      ...prev,
-    ]);
+    notify("ok", `Updated @${data.username} — New Balance: ${data.newBalance} Tokens`);
     setTargetUser("");
     setTokenAmount("");
     setTokenReason("");
-    setStatusMsg(`Tokens updated! New balance for @${data.username}: ${data.newBalance}`);
+    await loadAllData();
   };
 
-  const updateRedemption = (id: string, status: "approved" | "rejected" | "fulfilled") => {
-    setRedemptions((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-    setStatusMsg(`Redemption ${status}.`);
+  const handleAddPoster = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPosterName || !newPosterUrl) return;
+    setPosters((prev) => [{ id: `p-${Date.now()}`, name: newPosterName, url: newPosterUrl }, ...prev]);
+    setTourBanner(newPosterUrl);
+    setNewPosterName("");
+    setNewPosterUrl("");
+    notify("ok", "Poster added & selected for Create Tournament!");
   };
+
+  if (checkingAuth || !authorized) {
+    return (
+      <div className="min-h-screen bg-[#141414] text-white flex items-center justify-center">
+        <p className="text-sm font-bold text-[#FFCC27]">Verifying Admin Access...</p>
+      </div>
+    );
+  }
+
+  const activeNav = NAV_ITEMS.find((n) => n.id === tab);
+  const filteredPlayers = players.filter(
+    (p) =>
+      p.username.toLowerCase().includes(playerSearch.toLowerCase()) ||
+      p.email.toLowerCase().includes(playerSearch.toLowerCase())
+  );
 
   return (
-    <div className="min-h-screen bg-[#171717] text-white flex flex-col md:flex-row">
-      {/* Admin Sidebar */}
-      <aside className="w-full md:w-64 bg-[#222222] border-b md:border-b-0 md:border-r border-[#363636] p-5 space-y-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#FFC928] text-[#191919] flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5" />
+    <div className="min-h-screen bg-[#141414] text-white flex flex-col md:flex-row">
+      {/* Sidebar */}
+      <aside className="w-full md:w-60 bg-[#1A1A1A] border-b md:border-b-0 md:border-r border-[#2B2B2B] flex flex-col justify-between p-4 shrink-0">
+        <div>
+          <div className="flex items-center justify-between mb-6 px-1">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#FFCC27] text-[#141414] font-black flex items-center justify-center text-sm">
+                G
+              </div>
+              <div>
+                <h1 className="text-sm font-extrabold leading-none">GameVerse</h1>
+                <p className="text-[9px] tracking-widest uppercase text-[#A8A8A8] mt-0.5">
+                  Admin Console
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-sm font-extrabold text-white">GameVerse Admin</h1>
-              <p className="text-[11px] text-[#FFC928]">Super Admin</p>
-            </div>
+            <Link href="/" className="text-[11px] text-[#A8A8A8] hover:text-white flex items-center gap-1">
+              <ArrowLeft className="w-3 h-3" /> App
+            </Link>
           </div>
-          <Link href="/" className="text-xs text-[#A8A8A8] hover:text-white flex items-center gap-1">
-            <ArrowLeft className="w-3.5 h-3.5" /> App
-          </Link>
+
+          <nav className="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                    active
+                      ? "bg-[#FFCC27] text-[#141414] font-bold"
+                      : "text-[#A8A8A8] hover:bg-[#242424] hover:text-white"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <nav className="flex md:flex-col gap-1.5 overflow-x-auto">
-          {[
-            { id: "overview", label: "Overview", icon: LayoutDashboard },
-            { id: "tournaments", label: "Tournaments", icon: Trophy },
-            { id: "matches", label: "Matches & Rooms", icon: KeyRound },
-            { id: "tokens", label: "Token Audit", icon: Coins },
-            { id: "redemptions", label: "Redemptions", icon: Gift },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setTab(item.id as AdminTab);
-                  setStatusMsg(null);
-                }}
-                className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                  active
-                    ? "bg-[#FFC928] text-[#191919]"
-                    : "text-[#A8A8A8] hover:bg-[#292929] hover:text-white"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        <div className="hidden md:flex items-center gap-2.5 pt-4 mt-4 border-t border-[#2B2B2B] px-1">
+          <div className="w-7 h-7 rounded-md bg-[#FFCC27]/20 text-[#FFCC27] text-[10px] font-black flex items-center justify-center">
+            SA
+          </div>
+          <span className="text-xs font-semibold text-[#D4D4D4]">Super Admin</span>
+        </div>
       </aside>
 
-      {/* Admin Content */}
-      <main className="flex-1 p-6 max-w-6xl space-y-6">
+      {/* Main Workspace */}
+      <main className="flex-1 min-w-0 p-5 sm:p-7 max-w-6xl space-y-6">
+        <div className="flex items-center justify-between border-b border-[#2B2B2B] pb-3">
+          <p className="text-xs text-[#A8A8A8]">
+            Workspace / <span className="text-white font-semibold">{activeNav?.label}</span>
+          </p>
+          <button
+            onClick={loadAllData}
+            className="text-[11px] font-semibold text-[#FFCC27] hover:underline"
+          >
+            Refresh Data
+          </button>
+        </div>
+
         {statusMsg && (
-          <div className="p-3 rounded-xl bg-[#35C98A]/15 border border-[#35C98A]/40 text-[#35C98A] text-xs font-semibold">
-            {statusMsg}
+          <div
+            className={`p-3 rounded-xl text-xs font-semibold border ${
+              statusMsg.type === "ok"
+                ? "bg-[#35C98A]/15 border-[#35C98A]/40 text-[#35C98A]"
+                : "bg-[#FF5C5C]/15 border-[#FF5C5C]/40 text-[#FF5C5C]"
+            }`}
+          >
+            {statusMsg.text}
           </div>
         )}
 
+        {/* 01 / OVERVIEW */}
         {tab === "overview" && (
-          <>
-            <h2 className="text-2xl font-extrabold text-white">Admin Overview</h2>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: "Total Users", value: String(totalUsersCount), icon: Users },
-                { label: "Active Tournaments", value: String(tournaments.length), icon: Gamepad2 },
-                { label: "Total Registrations", value: String(totalRegsCount), icon: Trophy },
-                {
-                  label: "Pending Redemptions",
-                  value: String(redemptions.filter((r) => r.status === "pending").length),
-                  icon: Gift,
-                },
-              ].map((stat) => {
-                const Icon = stat.icon;
-                return (
-                  <div
-                    key={stat.label}
-                    className="bg-[#222222] border border-[#363636] rounded-2xl p-4 space-y-2"
-                  >
-                    <Icon className="w-5 h-5 text-[#FFC928]" />
-                    <p className="text-2xl font-extrabold text-white">{stat.value}</p>
-                    <p className="text-xs text-[#A8A8A8]">{stat.label}</p>
-                  </div>
-                );
-              })}
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-extrabold">Admin Overview</h2>
+              <p className="text-xs text-[#A8A8A8] mt-1">
+                Live tournament operations and player activity
+              </p>
             </div>
-          </>
-        )}
 
-        {tab === "tournaments" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-extrabold text-white">Tournament Management</h2>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {[
+                { label: "Total players", value: players.length },
+                { label: "Active tournaments", value: tournaments.length },
+                { label: "Registrations", value: totalRegsCount },
+                {
+                  label: "Pending requests",
+                  value: redemptions.filter((r) => r.status === "pending").length,
+                },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4"
+                >
+                  <p className="text-[11px] text-[#A8A8A8]">{stat.label}</p>
+                  <p className="text-2xl font-extrabold text-white mt-1.5">{stat.value}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-gradient-to-r from-[#2D2510] to-[#1C1C1C] border border-[#FFCC27]/30 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#FFCC27]">
+                  Tournament Control
+                </p>
+                <h3 className="text-lg font-extrabold text-white mt-0.5">
+                  Schedule your next event
+                </h3>
+              </div>
               <button
-                onClick={() => setShowCreateForm(!showCreateForm)}
-                className="bg-[#FFC928] hover:bg-[#F4B91B] text-[#191919] font-bold text-xs px-4 py-2.5 rounded-xl flex items-center gap-1.5"
+                onClick={() => setTab("tournaments")}
+                className="bg-[#FFCC27] hover:bg-[#F4B91B] text-[#141414] font-bold text-xs px-4 py-2.5 rounded-lg inline-flex items-center gap-1.5 self-start sm:self-auto"
               >
-                <Plus className="w-4 h-4" />
-                {showCreateForm ? "Cancel" : "Create Tournament"}
+                <Plus className="w-4 h-4" /> Create tournament
               </button>
             </div>
 
-            {showCreateForm && (
-              <form
-                onSubmit={handleCreateTournament}
-                className="bg-[#222222] border border-[#FFC928]/40 rounded-2xl p-5 grid sm:grid-cols-2 gap-3"
-              >
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-3">
+              <h3 className="text-sm font-bold text-white">Recent tournaments</h3>
+              {tournaments.length === 0 ? (
+                <p className="text-xs text-[#A8A8A8]">No tournaments created yet.</p>
+              ) : (
+                <div className="divide-y divide-[#2B2B2B]">
+                  {tournaments.slice(0, 5).map((t) => (
+                    <div key={t.id} className="py-3 flex items-center justify-between text-xs">
+                      <span className="font-bold text-white">{t.title}</span>
+                      <span className="text-[#A8A8A8]">{t.game} • {t.game_mode}</span>
+                      <span className="px-2.5 py-0.5 rounded-md bg-[#FFCC27]/15 text-[#FFCC27] font-bold capitalize">
+                        {t.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 02 / TOURNAMENTS */}
+        {tab === "tournaments" && (
+          <div className="space-y-6">
+            <h2 className="text-2xl font-extrabold">Tournament Management</h2>
+
+            <form
+              onSubmit={handleCreateTournament}
+              className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-4"
+            >
+              <h3 className="text-sm font-bold text-white">Create tournament</h3>
+              <div className="grid sm:grid-cols-3 gap-3">
                 <input
                   required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Tournament Title"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  value={tourTitle}
+                  onChange={(e) => setTourTitle(e.target.value)}
+                  placeholder="Tournament name"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
                 <input
                   required
-                  value={game}
-                  onChange={(e) => setGame(e.target.value)}
-                  placeholder="Game (e.g. Free Fire, BGMI)"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  value={tourGame}
+                  onChange={(e) => setTourGame(e.target.value)}
+                  placeholder="Game (e.g. BGMI, Free Fire)"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
                 <select
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value as "Solo" | "Duo" | "Squad")}
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  value={tourMode}
+                  onChange={(e) => setTourMode(e.target.value as "Solo" | "Duo" | "Squad")}
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 >
                   <option value="Solo">Solo</option>
                   <option value="Duo">Duo</option>
                   <option value="Squad">Squad</option>
                 </select>
+                <input
+                  required
+                  value={tourMap}
+                  onChange={(e) => setTourMap(e.target.value)}
+                  placeholder="Map (e.g. Erangel)"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="number"
+                  required
+                  value={tourSlots}
+                  onChange={(e) => setTourSlots(e.target.value)}
+                  placeholder="Max slots"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
+                <input
+                  type="number"
+                  required
+                  value={tourPrize}
+                  onChange={(e) => setTourPrize(e.target.value)}
+                  placeholder="Prize tokens"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
                 <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value as "ongoing" | "upcoming")}
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  value={tourStatus}
+                  onChange={(e) => setTourStatus(e.target.value as "ongoing" | "upcoming" | "ended")}
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 >
-                  <option value="ongoing">Ongoing (Shows in Live Carousel)</option>
+                  <option value="ongoing">Ongoing (Live Carousel)</option>
                   <option value="upcoming">Upcoming</option>
+                  <option value="ended">Ended</option>
                 </select>
                 <input
-                  value={bannerUrl}
-                  onChange={(e) => setBannerUrl(e.target.value)}
-                  placeholder="Poster / Banner Image URL"
-                  className="sm:col-span-2 bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  value={tourBanner}
+                  onChange={(e) => setTourBanner(e.target.value)}
+                  placeholder="Poster URL"
+                  className="sm:col-span-2 bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
-                <input
-                  required
-                  value={mapName}
-                  onChange={(e) => setMapName(e.target.value)}
-                  placeholder="Map Name"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
-                />
-                <input
-                  type="number"
-                  required
-                  value={maxParticipants}
-                  onChange={(e) => setMaxParticipants(e.target.value)}
-                  placeholder="Max Slots"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
-                />
-                <input
-                  type="number"
-                  required
-                  value={prizePool}
-                  onChange={(e) => setPrizePool(e.target.value)}
-                  placeholder="Prize Pool (Tokens)"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
-                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTab("posters")}
+                  className="bg-[#2B2512] border border-[#FFCC27]/30 text-[#FFCC27] font-semibold text-xs px-3.5 py-2 rounded-lg"
+                >
+                  + Choose from Poster Library
+                </button>
                 <button
                   type="submit"
-                  className="sm:col-span-2 bg-[#FFC928] text-[#191919] font-bold py-2.5 rounded-xl text-sm"
+                  className="bg-[#FFCC27] hover:bg-[#F4B91B] text-[#141414] font-bold text-xs px-5 py-2 rounded-lg"
                 >
                   Publish Tournament
                 </button>
-              </form>
-            )}
+              </div>
+            </form>
 
-            <div className="bg-[#222222] border border-[#363636] rounded-2xl divide-y divide-[#363636]">
-              {tournaments.map((t) => (
-                <div key={t.id} className="p-4 flex items-center justify-between">
-                  <div>
-                    <p className="text-sm font-bold text-white">{t.title}</p>
-                    <p className="text-xs text-[#A8A8A8]">
-                      {t.game} • {t.game_mode} • {t.registered_count}/{t.max_participants} slots • {t.prize_pool_tokens} Tokens
-                    </p>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-3">
+              <h3 className="text-sm font-bold text-white">All tournaments ({tournaments.length})</h3>
+              <div className="divide-y divide-[#2B2B2B]">
+                {tournaments.map((t) => (
+                  <div key={t.id} className="py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={t.banner_url || "/images/tournament-freefire.png"}
+                        alt={t.title}
+                        className="w-10 h-10 rounded-lg object-cover border border-[#333333]"
+                      />
+                      <div>
+                        <p className="text-xs font-bold text-white">{t.title}</p>
+                        <p className="text-[11px] text-[#A8A8A8]">
+                          {t.game} • {t.game_mode} • {t.max_participants} slots • {t.prize_pool_tokens} Tokens
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded-md bg-[#FFCC27]/15 text-[#FFCC27] text-[10px] font-bold uppercase">
+                      {t.status}
+                    </span>
                   </div>
-                  <span className="px-3 py-1 rounded-full text-[11px] font-bold uppercase bg-[#FFC928]/15 text-[#FFC928]">
-                    {t.status}
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 03 / MATCHES & ROOMS */}
+        {tab === "matches" && (
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Matches &amp; Rooms</h2>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-4">
+              <h3 className="text-sm font-bold text-white">Room details</h3>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  value={roomId}
+                  onChange={(e) => setRoomId(e.target.value)}
+                  placeholder="Room ID"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2.5 text-xs text-white"
+                />
+                <input
+                  value={roomPassword}
+                  onChange={(e) => setRoomPassword(e.target.value)}
+                  placeholder="Room password"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2.5 text-xs text-white"
+                />
+              </div>
+              <button
+                onClick={() => notify("ok", `Room credentials (${roomId} / ${roomPassword}) ready!`)}
+                className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg"
+              >
+                Schedule room release
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 04 / PLAYERS */}
+        {tab === "players" && (
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Player Management</h2>
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#A8A8A8] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={playerSearch}
+                onChange={(e) => setPlayerSearch(e.target.value)}
+                placeholder="Search by player username or email..."
+                className="w-full bg-[#1C1C1C] border border-[#2B2B2B] rounded-lg pl-9 pr-3 py-2.5 text-xs text-white"
+              />
+            </div>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl divide-y divide-[#2B2B2B]">
+              {filteredPlayers.map((p) => (
+                <div key={p.id} className="p-4 flex items-center justify-between text-xs gap-3">
+                  <div>
+                    <p className="font-bold text-white">@{p.username} ({p.full_name})</p>
+                    <p className="text-[#A8A8A8]">{p.email}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-[#FFCC27]">{p.token_balance} Tokens</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#35C98A]/15 text-[#35C98A] font-bold">
+                      {p.is_restricted ? "Restricted" : "Active"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 05 / POSTER LIBRARY */}
+        {tab === "posters" && (
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Poster Library</h2>
+            <form onSubmit={handleAddPoster} className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 grid sm:grid-cols-3 gap-3">
+              <input
+                required
+                value={newPosterName}
+                onChange={(e) => setNewPosterName(e.target.value)}
+                placeholder="Poster name"
+                className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+              />
+              <input
+                required
+                value={newPosterUrl}
+                onChange={(e) => setNewPosterUrl(e.target.value)}
+                placeholder="Image URL (https://...)"
+                className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+              />
+              <button type="submit" className="bg-[#FFCC27] text-[#141414] font-bold text-xs rounded-lg px-4 py-2">
+                + Add Poster
+              </button>
+            </form>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              {posters.map((p) => (
+                <div key={p.id} className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl overflow-hidden">
+                  <img src={p.url} alt={p.name} className="w-full h-32 object-cover" />
+                  <div className="p-3 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-white truncate">{p.name}</span>
+                    <button
+                      onClick={() => {
+                        setTourBanner(p.url);
+                        setTab("tournaments");
+                        notify("ok", `Selected "${p.name}" poster!`);
+                      }}
+                      className="text-[10px] font-bold text-[#FFCC27] hover:underline shrink-0"
+                    >
+                      Use →
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 06 / CAROUSEL MANAGER */}
+        {tab === "carousel" && (
+          <div className="space-y-4">
+            <h2 className="text-2xl font-extrabold">Carousel Manager</h2>
+            <p className="text-xs text-[#A8A8A8]">
+              Any tournament with status <strong className="text-[#FFCC27]">Ongoing</strong> automatically appears inside the Home page horizontal carousel.
+            </p>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl divide-y divide-[#2B2B2B]">
+              {tournaments.map((t) => (
+                <div key={t.id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <img src={t.banner_url || "/images/tournament-freefire.png"} alt={t.title} className="w-12 h-12 rounded-lg object-cover" />
+                    <div>
+                      <p className="text-xs font-bold text-white">{t.title}</p>
+                      <p className="text-[11px] text-[#A8A8A8]">{t.prize_pool_tokens} Tokens • {t.status}</p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold text-[#35C98A]">
+                    {t.status === "ongoing" ? "Live on Carousel" : "Hidden"}
                   </span>
                 </div>
               ))}
@@ -392,123 +652,160 @@ export default function AdminDashboardPage() {
           </div>
         )}
 
-        {tab === "matches" && (
-          <div className="bg-[#222222] border border-[#363636] rounded-2xl p-5 space-y-4">
-            <h2 className="text-xl font-extrabold text-white">Release Room Credentials</h2>
-            <div className="grid sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-[#A8A8A8] mb-1">Room ID</label>
-                <input
-                  value={roomId}
-                  onChange={(e) => setRoomId(e.target.value)}
-                  className="w-full bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-[#A8A8A8] mb-1">Room Password</label>
-                <input
-                  value={roomPassword}
-                  onChange={(e) => setRoomPassword(e.target.value)}
-                  className="w-full bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
-                />
-              </div>
-            </div>
-            <button
-              onClick={() => setStatusMsg(`Room credentials (${roomId} / ${roomPassword}) released to registered players!`)}
-              className="bg-[#FFC928] text-[#191919] font-bold text-xs px-5 py-2.5 rounded-xl"
-            >
-              Release to Registered Players
-            </button>
-          </div>
-        )}
-
+        {/* 07 / TOKEN LEDGER */}
         {tab === "tokens" && (
-          <div className="space-y-4">
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Token Ledger</h2>
             <form
               onSubmit={handleTokenAdjustment}
-              className="bg-[#222222] border border-[#363636] rounded-2xl p-5 space-y-3"
+              className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-3"
             >
-              <h2 className="text-xl font-extrabold text-white">Manual Token Adjustment &amp; Audit</h2>
-              <p className="text-xs text-[#A8A8A8]">
-                Every manual award or deduction requires a mandatory reason and creates an immutable audit log.
-              </p>
+              <h3 className="text-sm font-bold text-white">Manual token adjustment</h3>
               <div className="grid sm:grid-cols-3 gap-3">
                 <input
                   required
                   value={targetUser}
                   onChange={(e) => setTargetUser(e.target.value)}
-                  placeholder="Player @username"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  placeholder="Player username or email"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
                 <input
                   type="number"
                   required
                   value={tokenAmount}
                   onChange={(e) => setTokenAmount(e.target.value)}
-                  placeholder="Amount (e.g. 100 or -50)"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  placeholder="Amount (e.g. 500 or -100)"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
                 <input
                   required
                   value={tokenReason}
                   onChange={(e) => setTokenReason(e.target.value)}
-                  placeholder="Mandatory reason"
-                  className="bg-[#292929] border border-[#363636] rounded-xl px-3.5 py-2.5 text-sm text-white"
+                  placeholder="Reason"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
                 />
               </div>
-              <button
-                type="submit"
-                className="bg-[#FFC928] text-[#191919] font-bold text-xs px-5 py-2.5 rounded-xl"
-              >
-                Apply &amp; Log Adjustment
+              <button type="submit" className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg">
+                Apply adjustment
               </button>
             </form>
 
-            <div className="bg-[#222222] border border-[#363636] rounded-2xl divide-y divide-[#363636]">
-              {tokenLogs.map((log) => (
-                <div key={log.id} className="p-4 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="font-bold text-white">{log.user} — {log.reason}</p>
-                    <p className="text-[#A8A8A8] mt-0.5">{log.date}</p>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-2">
+              <h3 className="text-sm font-bold text-white">Transaction history</h3>
+              {tokenTxs.length === 0 ? (
+                <p className="text-xs text-[#A8A8A8]">No transactions yet.</p>
+              ) : (
+                tokenTxs.map((tx) => (
+                  <div key={tx.id} className="py-2.5 border-b border-[#2B2B2B] last:border-0 flex items-center justify-between text-xs">
+                    <span className="text-white">{tx.description}</span>
+                    <span className={tx.type === "credit" ? "font-bold text-[#35C98A]" : "font-bold text-[#FF5C5C]"}>
+                      {tx.type === "credit" ? `+${tx.amount}` : `-${tx.amount}`}
+                    </span>
                   </div>
-                  <span className="font-extrabold text-[#FFC928]">{log.amount} Tokens</span>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         )}
 
+        {/* 08 / REDEMPTIONS */}
         {tab === "redemptions" && (
           <div className="space-y-4">
-            <h2 className="text-2xl font-extrabold text-white">Redemption Requests</h2>
-            <div className="bg-[#222222] border border-[#363636] rounded-2xl divide-y divide-[#363636]">
-              {redemptions.map((r) => (
-                <div key={r.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-bold text-white">{r.reward}</p>
-                    <p className="text-xs text-[#A8A8A8]">
-                      {r.user} • {r.tokens} Tokens • Status:{" "}
-                      <span className="text-[#FFC928] uppercase font-bold">{r.status}</span>
-                    </p>
-                  </div>
-                  {r.status === "pending" && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => updateRedemption(r.id, "approved")}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#35C98A]/15 text-[#35C98A] text-xs font-bold flex items-center gap-1"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Approve
-                      </button>
-                      <button
-                        onClick={() => updateRedemption(r.id, "rejected")}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#FF5C5C]/15 text-[#FF5C5C] text-xs font-bold flex items-center gap-1"
-                      >
-                        <XCircle className="w-3.5 h-3.5" /> Reject
-                      </button>
-                    </div>
-                  )}
-                </div>
+            <h2 className="text-2xl font-extrabold">Redemption Requests</h2>
+            <div className="flex gap-2">
+              {(["pending", "approved", "rejected"] as const).map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setRedemptionFilter(s)}
+                  className={`px-3 py-1 rounded-md text-xs font-bold capitalize ${
+                    redemptionFilter === s ? "bg-[#FFCC27] text-[#141414]" : "bg-[#1C1C1C] text-[#A8A8A8]"
+                  }`}
+                >
+                  {s}
+                </button>
               ))}
+            </div>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-3">
+              {redemptions.filter((r) => r.status === redemptionFilter).length === 0 ? (
+                <p className="text-xs text-[#A8A8A8]">No {redemptionFilter} requests.</p>
+              ) : (
+                redemptions
+                  .filter((r) => r.status === redemptionFilter)
+                  .map((r) => (
+                    <div key={r.id} className="flex items-center justify-between text-xs border-b border-[#2B2B2B] pb-3 last:border-0">
+                      <span>{r.tokens_spent} Tokens</span>
+                      <div className="flex gap-2">
+                        <button className="px-3 py-1 rounded bg-[#35C98A]/15 text-[#35C98A] font-bold flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3" /> Approve
+                        </button>
+                        <button className="px-3 py-1 rounded bg-[#FF5C5C]/15 text-[#FF5C5C] font-bold flex items-center gap-1">
+                          <XCircle className="w-3 h-3" /> Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 09 / NOTIFICATIONS */}
+        {tab === "notifications" && (
+          <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-2">
+            <h2 className="text-xl font-extrabold">Notifications</h2>
+            <p className="text-xs text-[#A8A8A8]">Broadcast tournament updates and room alerts directly to players via Supabase Realtime.</p>
+          </div>
+        )}
+
+        {/* 10 / AUDIT LOG */}
+        {tab === "audit" && (
+          <div className="space-y-4">
+            <h2 className="text-2xl font-extrabold">Audit Log</h2>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-2">
+              {auditLogs.length === 0 ? (
+                <p className="text-xs text-[#A8A8A8]">No admin activity logged yet.</p>
+              ) : (
+                auditLogs.map((log) => (
+                  <div key={log.id} className="py-2.5 border-b border-[#2B2B2B] last:border-0 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-white">{log.action}</p>
+                      <p className="text-[#A8A8A8]">{log.reason || log.target_table}</p>
+                    </div>
+                    <span className="text-[#FFCC27]">{new Date(log.created_at).toLocaleDateString()}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 11 / SETTINGS */}
+        {tab === "settings" && (
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Platform Settings</h2>
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-3">
+              <div>
+                <label className="block text-[11px] text-[#A8A8A8] mb-1">Platform name</label>
+                <input
+                  value={platformName}
+                  onChange={(e) => setPlatformName(e.target.value)}
+                  className="w-full max-w-sm bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-[#A8A8A8] mb-1">Default timezone</label>
+                <input
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="w-full max-w-sm bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <button
+                onClick={() => notify("ok", "Platform preferences saved!")}
+                className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg"
+              >
+                Save changes
+              </button>
             </div>
           </div>
         )}
