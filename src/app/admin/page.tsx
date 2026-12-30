@@ -18,7 +18,9 @@ import {
   LayoutDashboard,
   Plus,
   Search,
+  Send,
   Settings,
+  Trash2,
   Trophy,
   Users,
   XCircle,
@@ -72,6 +74,17 @@ interface AuditRow {
   created_at: string;
 }
 
+interface MatchRow {
+  id: string;
+  tournament_id: string;
+  title: string;
+  match_time: string;
+  status: string;
+  room_id: string | null;
+  room_password: string | null;
+  credentials_released: boolean;
+}
+
 const PRESET_POSTERS = [
   { id: "p1", name: "Free Fire Clash", url: "/images/tournament-freefire.png" },
   { id: "p2", name: "Dream Play Win Hero", url: "/images/hero-banner.png" },
@@ -100,6 +113,7 @@ export default function AdminDashboardPage() {
 
   // Real database state
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
+  const [matches, setMatches] = useState<MatchRow[]>([]);
   const [players, setPlayers] = useState<PlayerRow[]>([]);
   const [tokenTxs, setTokenTxs] = useState<TokenTxRow[]>([]);
   const [redemptions, setRedemptions] = useState<RedemptionRow[]>([]);
@@ -117,8 +131,14 @@ export default function AdminDashboardPage() {
   const [tourPrize, setTourPrize] = useState("5000");
   const [tourBanner, setTourBanner] = useState("/images/tournament-freefire.png");
 
+  const [matchTournamentId, setMatchTournamentId] = useState("");
+  const [matchTitle, setMatchTitle] = useState("");
   const [roomId, setRoomId] = useState("");
   const [roomPassword, setRoomPassword] = useState("");
+
+  const [notifTitle, setNotifTitle] = useState("");
+  const [notifMessage, setNotifMessage] = useState("");
+  const [notifType, setNotifType] = useState("announcement");
 
   const [targetUser, setTargetUser] = useState("");
   const [tokenAmount, setTokenAmount] = useState("");
@@ -136,8 +156,9 @@ export default function AdminDashboardPage() {
     const supabase = createClient();
     if (!supabase) return;
 
-    const [tRes, pRes, rRes, txRes, redRes, audRes] = await Promise.all([
+    const [tRes, mRes, pRes, rRes, txRes, redRes, audRes] = await Promise.all([
       supabase.from("tournaments").select("*").order("created_at", { ascending: false }),
+      supabase.from("matches").select("*").order("created_at", { ascending: false }),
       supabase.from("profiles").select("id, username, full_name, email, token_balance, is_restricted, player_rank").order("created_at", { ascending: false }),
       supabase.from("tournament_registrations").select("*", { count: "exact", head: true }),
       supabase.from("token_transactions").select("id, amount, type, description, created_at, user_id").order("created_at", { ascending: false }).limit(25),
@@ -146,6 +167,7 @@ export default function AdminDashboardPage() {
     ]);
 
     if (tRes.data) setTournaments(tRes.data as Tournament[]);
+    if (mRes.data) setMatches(mRes.data as MatchRow[]);
     if (pRes.data) setPlayers(pRes.data as PlayerRow[]);
     setTotalRegsCount(rRes.count || 0);
     if (txRes.data) setTokenTxs(txRes.data as TokenTxRow[]);
@@ -205,23 +227,103 @@ export default function AdminDashboardPage() {
     await loadAllData();
   };
 
-  const handleTokenAdjustment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await fetch("/api/admin/tokens", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        targetUsername: targetUser,
-        amount: Number(tokenAmount),
-        reason: tokenReason,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      notify("err", data.error || "Token adjustment failed.");
+  const handleDeleteTournament = async (id: string, name: string) => {
+    const supabase = createClient();
+    if (!supabase) return;
+    const { error } = await supabase.from("tournaments").delete().eq("id", id);
+    if (error) {
+      notify("err", error.message);
       return;
     }
-    notify("ok", `Updated @${data.username} — New Balance: ${data.newBalance} Tokens`);
+    notify("ok", `Deleted tournament "${name}".`);
+    await loadAllData();
+  };
+
+  const handleCreateMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabase = createClient();
+    if (!supabase || !matchTournamentId) {
+      notify("err", "Please select a tournament first.");
+      return;
+    }
+    const { error } = await supabase.from("matches").insert({
+      tournament_id: matchTournamentId,
+      title: matchTitle || "Lobby Match #1",
+      match_time: new Date().toISOString(),
+      status: roomId ? "room_released" : "scheduled",
+      room_id: roomId || null,
+      room_password: roomPassword || null,
+      credentials_released: Boolean(roomId),
+    });
+    if (error) {
+      notify("err", error.message);
+      return;
+    }
+    notify("ok", "Match & Room credentials saved!");
+    setMatchTitle("");
+    setRoomId("");
+    setRoomPassword("");
+    await loadAllData();
+  };
+
+  const handleBroadcastNotification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabase = createClient();
+    if (!supabase || players.length === 0) {
+      notify("err", "No players found to notify.");
+      return;
+    }
+    const rows = players.map((p) => ({
+      user_id: p.id,
+      type: notifType,
+      title: notifTitle,
+      message: notifMessage,
+      is_read: false,
+    }));
+    const { error } = await supabase.from("notifications").insert(rows);
+    if (error) {
+      notify("err", error.message);
+      return;
+    }
+    notify("ok", `Notification sent to ${players.length} players!`);
+    setNotifTitle("");
+    setNotifMessage("");
+  };
+
+  const handleTokenAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabase = createClient();
+    const numericAmount = Number(tokenAmount);
+    if (!supabase || !targetUser || !numericAmount || !tokenReason) {
+      notify("err", "Fill username/email, non-zero amount, and reason.");
+      return;
+    }
+    const clean = targetUser.replace(/^@/, "").trim().toLowerCase();
+    const found = players.find(
+      (p) => p.username.toLowerCase() === clean || p.email.toLowerCase() === clean
+    );
+    if (!found) {
+      notify("err", `Player "${clean}" not found in database.`);
+      return;
+    }
+    const newBalance = Math.max(0, (found.token_balance || 0) + numericAmount);
+    const { error: uErr } = await supabase
+      .from("profiles")
+      .update({ token_balance: newBalance })
+      .eq("id", found.id);
+    if (uErr) {
+      notify("err", uErr.message);
+      return;
+    }
+    await supabase.from("token_transactions").insert({
+      user_id: found.id,
+      amount: Math.abs(numericAmount),
+      type: numericAmount >= 0 ? "credit" : "debit",
+      category: "admin_adjustment",
+      description: tokenReason,
+      status: "completed",
+    });
+    notify("ok", `Updated @${found.username} — New Balance: ${newBalance} Tokens!`);
     setTargetUser("");
     setTokenAmount("");
     setTokenReason("");
@@ -508,9 +610,19 @@ export default function AdminDashboardPage() {
                         </p>
                       </div>
                     </div>
-                    <span className="px-2.5 py-0.5 rounded-md bg-[#FFCC27]/15 text-[#FFCC27] text-[10px] font-bold uppercase">
-                      {t.status}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-md bg-[#FFCC27]/15 text-[#FFCC27] text-[10px] font-bold uppercase">
+                        {t.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTournament(t.id, t.title)}
+                        className="p-1.5 rounded-lg bg-[#FF5C5C]/15 text-[#FF5C5C] hover:bg-[#FF5C5C]/25"
+                        title="Delete tournament"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -522,9 +634,27 @@ export default function AdminDashboardPage() {
         {tab === "matches" && (
           <div className="space-y-5">
             <h2 className="text-2xl font-extrabold">Matches &amp; Rooms</h2>
-            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-4">
-              <h3 className="text-sm font-bold text-white">Room details</h3>
+            <form onSubmit={handleCreateMatch} className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-4">
+              <h3 className="text-sm font-bold text-white">Create match &amp; release room details</h3>
               <div className="grid sm:grid-cols-2 gap-3">
+                <select
+                  required
+                  value={matchTournamentId}
+                  onChange={(e) => setMatchTournamentId(e.target.value)}
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2.5 text-xs text-white"
+                >
+                  <option value="">Select tournament...</option>
+                  {tournaments.map((t) => (
+                    <option key={t.id} value={t.id}>{t.title} ({t.game})</option>
+                  ))}
+                </select>
+                <input
+                  required
+                  value={matchTitle}
+                  onChange={(e) => setMatchTitle(e.target.value)}
+                  placeholder="Match title (e.g. Match #1 Finals)"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2.5 text-xs text-white"
+                />
                 <input
                   value={roomId}
                   onChange={(e) => setRoomId(e.target.value)}
@@ -538,12 +668,28 @@ export default function AdminDashboardPage() {
                   className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2.5 text-xs text-white"
                 />
               </div>
-              <button
-                onClick={() => notify("ok", `Room credentials (${roomId} / ${roomPassword}) ready!`)}
-                className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg"
-              >
-                Schedule room release
+              <button type="submit" className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg">
+                Save match &amp; release room
               </button>
+            </form>
+
+            <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-4 space-y-2">
+              <h3 className="text-sm font-bold text-white">Created matches ({matches.length})</h3>
+              {matches.length === 0 ? (
+                <p className="text-xs text-[#A8A8A8]">No matches created yet.</p>
+              ) : (
+                matches.map((m) => (
+                  <div key={m.id} className="py-3 border-b border-[#2B2B2B] last:border-0 flex items-center justify-between text-xs">
+                    <div>
+                      <p className="font-bold text-white">{m.title}</p>
+                      <p className="text-[#A8A8A8]">Room ID: {m.room_id || "—"} • Pass: {m.room_password || "—"}</p>
+                    </div>
+                    <span className="px-2.5 py-0.5 rounded bg-[#FFCC27]/15 text-[#FFCC27] font-bold uppercase text-[10px]">
+                      {m.status}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}
@@ -751,9 +897,44 @@ export default function AdminDashboardPage() {
 
         {/* 09 / NOTIFICATIONS */}
         {tab === "notifications" && (
-          <div className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-2">
-            <h2 className="text-xl font-extrabold">Notifications</h2>
-            <p className="text-xs text-[#A8A8A8]">Broadcast tournament updates and room alerts directly to players via Supabase Realtime.</p>
+          <div className="space-y-5">
+            <h2 className="text-2xl font-extrabold">Notifications</h2>
+            <form onSubmit={handleBroadcastNotification} className="bg-[#1C1C1C] border border-[#2B2B2B] rounded-xl p-5 space-y-3">
+              <h3 className="text-sm font-bold text-white">Send broadcast notification</h3>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  required
+                  value={notifTitle}
+                  onChange={(e) => setNotifTitle(e.target.value)}
+                  placeholder="Notification title"
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                />
+                <select
+                  value={notifType}
+                  onChange={(e) => setNotifType(e.target.value)}
+                  className="bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+                >
+                  <option value="announcement">Announcement</option>
+                  <option value="room_credentials">Room Credentials</option>
+                  <option value="reminder">Tournament Reminder</option>
+                  <option value="results">Results Published</option>
+                </select>
+              </div>
+              <textarea
+                required
+                rows={3}
+                value={notifMessage}
+                onChange={(e) => setNotifMessage(e.target.value)}
+                placeholder="Write notification message for all players..."
+                className="w-full bg-[#252525] border border-[#333333] rounded-lg px-3 py-2 text-xs text-white"
+              />
+              <button
+                type="submit"
+                className="bg-[#FFCC27] text-[#141414] font-bold text-xs px-4 py-2 rounded-lg inline-flex items-center gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5" /> Send to all players ({players.length})
+              </button>
+            </form>
           </div>
         )}
 
